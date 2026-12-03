@@ -101,12 +101,7 @@ $('#softwareType').change(function () {
 // the latest successful build, so the channel selector is hidden for them
 var MONTHLY_CHANNEL_CONFIG = "bt83";
 // A TeamCity build configuration id, as a path segment of an artifact's S3 URL
-var STORAGE_CONFIG_PATTERN = /^[A-Za-z0-9_]+$/;
-
-// The last 32-bit release, which stays downloadable: the C++ build's 32-bit installer, from the
-// pinned Core Windows x86 (bt36) build. The .NET installers are 64-bit only.
-var LAST_32BIT_INSTALLER = { config: "bt36", buildId: "4290255", fileName: "pwiz-setup-3.0.26138.b34ce17-x86.msi" };
-$('#downloadType').change(function () {
+var STORAGE_CONFIG_PATTERN = /^[A-Za-z0-9_]+$/;$('#downloadType').change(function () {
     var downloadType = $(this).find('option:selected').attr('data-value') || "";
     $('#releaseChannelGroup').toggle(downloadType.indexOf(MONTHLY_CHANNEL_CONFIG + "_") === 0);
 });
@@ -137,11 +132,6 @@ function download() {
     }
     if (downloadType === "pwiz_source") {
         window.location = "https://github.com/ProteoWizard/pwiz";
-        return;
-    }
-    if (downloadType === "pwiz_last_x86") {
-        startDownload(`https://mc-tca-01.s3.us-west-2.amazonaws.com/ProteoWizard/${LAST_32BIT_INSTALLER.config}/${LAST_32BIT_INSTALLER.buildId}/${LAST_32BIT_INSTALLER.fileName}`,
-                      LAST_32BIT_INSTALLER.fileName);
         return;
     }
 
