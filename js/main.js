@@ -100,7 +100,8 @@ $('#softwareType').change(function () {
 // Only the Windows installers (bt83) have a monthly channel; the other downloads are always
 // the latest successful build, so the channel selector is hidden for them
 var MONTHLY_CHANNEL_CONFIG = "bt83";
-$('#downloadType').change(function () {
+// A TeamCity build configuration id, as a path segment of an artifact's S3 URL
+var STORAGE_CONFIG_PATTERN = /^[A-Za-z0-9_]+$/;$('#downloadType').change(function () {
     var downloadType = $(this).find('option:selected').attr('data-value') || "";
     $('#releaseChannelGroup').toggle(downloadType.indexOf(MONTHLY_CHANNEL_CONFIG + "_") === 0);
 });
@@ -195,7 +196,21 @@ function download() {
                 alert("Invalid download metadata.");
                 return;
             }
-            var downloadURL = `https://mc-tca-01.s3.us-west-2.amazonaws.com/ProteoWizard/${downloadTypeString}/${hrefMatches[1]}/${hrefMatches[2]}`;
+            // A signed monthly release's installers are artifacts of the configuration that rebuilt
+            // and signed them, which its metadata names: <artifacts config="...">
+            var storageConfig = downloadTypeString;
+            if (monthly) {
+                var artifactsTag = teamCityInfoString.match(/<artifacts\b[^>]*>/);
+                if (artifactsTag && /\bconfig\s*=/.test(artifactsTag[0])) {
+                    var configMatch = artifactsTag[0].match(/\bconfig\s*=\s*["']([^"']*)["']/);
+                    if (!configMatch || !STORAGE_CONFIG_PATTERN.test(configMatch[1])) {
+                        alert("Invalid download metadata.");
+                        return;
+                    }
+                    storageConfig = configMatch[1];
+                }
+            }
+            var downloadURL = `https://mc-tca-01.s3.us-west-2.amazonaws.com/ProteoWizard/${storageConfig}/${hrefMatches[1]}/${hrefMatches[2]}`;
             
             // Bumbershoot is now a subproject so its artifact paths changed
             if (document.getElementById('softwareType').selectedIndex == 1)
@@ -249,6 +264,9 @@ function startDownload(downloadURL, fileName) {
 //   {"releases": [{"tag": "release-2026-09-29-10aac2d9", "date": "2026-09-29", "daily": false,
 //                  "version": "3.0.26272.10aac2d9", "buildId": 4230560, "commit": "10aac2d9...",
 //                  "artifacts": ["pwiz-setup-3.0.26272.10aac2d9-x86_64.msi", "VERSION"]}]}
+// A signed release's installers are artifacts of the build that rebuilt and signed them, which
+// "artifactsConfig" and "artifactsBuildId" name; a release without them (unsigned, from before
+// 2026-12) has its installers in the bt83 build "buildId".
 // A month's release is shown by its month (2026-09) and a daily release by its date (2026-10-23).
 // Releases through 2026-09 are the C++ build's single .msi; later ones are the three .exe installers.
 // Installer file name for each #archiveVariant value; a C++-era release has only its .msi,
@@ -274,7 +292,7 @@ $(function() {
         for (var r = 0; r < releases.length; r++) {
             var release = releases[r];
             if (/^release-[\w\-]+$/.test(release.tag) && /^\d{4}-\d{2}-\d{2}$/.test(release.date) &&
-                /^\d+$/.test(String(release.buildId))) {
+                /^\d+$/.test(String(release.buildId)) && archiveArtifactsLocation(release)) {
                 archiveReleases.push(release);
             }
         }
@@ -295,7 +313,8 @@ $(function() {
             return;
         }
         if (licensesAccepted()) {
-            startDownload(`https://mc-tca-01.s3.us-west-2.amazonaws.com/ProteoWizard/${MONTHLY_CHANNEL_CONFIG}/${release.buildId}/${fileName}`,
+            var artifactsLocation = archiveArtifactsLocation(release);
+            startDownload(`https://mc-tca-01.s3.us-west-2.amazonaws.com/ProteoWizard/${artifactsLocation.config}/${artifactsLocation.buildId}/${fileName}`,
                           fileName);
         }
     });
@@ -325,6 +344,19 @@ function fillArchiveReleases() {
         option.selected = option.value === selected;
         releaseSelect.appendChild(option);
     }
+}
+
+// Where the release's installers are: the signing build named by artifactsConfig/artifactsBuildId,
+// else the bt83 build; null when a named location is malformed
+function archiveArtifactsLocation(release) {
+    // == null: a missing field and an explicit null both mean "no signing build"
+    if (release.artifactsConfig == null && release.artifactsBuildId == null) {
+        return { config: MONTHLY_CHANNEL_CONFIG, buildId: String(release.buildId) };
+    }
+    if (STORAGE_CONFIG_PATTERN.test(String(release.artifactsConfig)) && /^\d+$/.test(String(release.artifactsBuildId))) {
+        return { config: String(release.artifactsConfig), buildId: String(release.artifactsBuildId) };
+    }
+    return null;
 }
 
 // The release's installer for the selected variant; a C++-era release's .msi serves every variant
